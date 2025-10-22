@@ -22,7 +22,7 @@ CREATE TABLE roles (
 CREATE TABLE users (
   id             INT AUTO_INCREMENT PRIMARY KEY,
   username       VARCHAR(100) NOT NULL UNIQUE,
-  password_hash  VARCHAR(255) NOT NULL,
+  password       VARCHAR(255) NOT NULL,
   full_name      VARCHAR(150) NOT NULL,
   role_id        INT NOT NULL,
   status         ENUM('active','inactive') NOT NULL DEFAULT 'active',
@@ -391,13 +391,13 @@ INSERT INTO products (sku, name, category, unit, reorder_level) VALUES
   ('SP-003', 'Sản phẩm 3', 'Danh mục A', 'box', 20)
 ON DUPLICATE KEY UPDATE name = VALUES(name), category = VALUES(category), unit = VALUES(unit), reorder_level = VALUES(reorder_level);
 
--- Create example users (passwords are placeholders; store real bcrypt/argon2 hashes from your app)
-INSERT INTO users (username, password_hash, full_name, role_id)
-SELECT 'manager1', '$2b$12$replace_with_real_bcrypt_hash', 'Quản Lý 1', r.id FROM roles r WHERE r.name='manager'
+-- Create example users (plaintext password per current app config)
+INSERT INTO users (username, password, full_name, role_id)
+SELECT 'manager1', '123456', 'Quản Lý 1', r.id FROM roles r WHERE r.name='manager'
 ON DUPLICATE KEY UPDATE full_name = VALUES(full_name), role_id = VALUES(role_id);
 
-INSERT INTO users (username, password_hash, full_name, role_id)
-SELECT 'staff1', '$2b$12$replace_with_real_bcrypt_hash', 'Nhân Viên 1', r.id FROM roles r WHERE r.name='staff'
+INSERT INTO users (username, password, full_name, role_id)
+SELECT 'staff1', '123456', 'Nhân Viên 1', r.id FROM roles r WHERE r.name='staff'
 ON DUPLICATE KEY UPDATE full_name = VALUES(full_name), role_id = VALUES(role_id);
 
 -- Initialize current_stock rows for all product-warehouse combinations with 0
@@ -484,7 +484,7 @@ CREATE INDEX idx_users_role ON users(role_id);
 
 -- =====================================
 -- 10) Notes
--- - Authentication: store bcrypt/argon2 hashes in users.password_hash produced by your app layer.
+-- - Authentication: this schema uses plaintext users.password to align with current backend config.
 -- - Authorization: app checks users.role_id against roles.name (manager/staff) in addition to MySQL role grants if needed.
 -- - Use the provided views for dashboard KPIs and charts.
 -- - Use stored procedures for all stock movements so validations are enforced.

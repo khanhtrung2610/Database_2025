@@ -79,6 +79,7 @@ function matchPW(r, pid, wid) {
 }
 
 let chartReportsMoving;
+let chartReportsTime;
 function renderReportsMovingChart(items) {
   const ctx = el('rep-chart-moving');
   if (!ctx) return;

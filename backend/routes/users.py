@@ -60,7 +60,7 @@ def create_user():
         full_name=full_name,
         role_id=role.id,
         status='active',
-        password_hash=generate_password_hash(password),
+        password=password,
     )
     db.session.add(user)
     db.session.commit()
@@ -140,6 +140,6 @@ def reset_password(uid: int):
     user = User.query.get(uid)
     if not user:
         return jsonify(message='not found'), 404
-    user.password_hash = generate_password_hash(new_password)
+    user.password = new_password
     db.session.commit()
     return jsonify(message='password reset ok')

@@ -32,12 +32,8 @@ def login():
     if not user:
         return jsonify(message='invalid credentials'), 401
 
-    # Support any Werkzeug-managed hash (e.g., scrypt, pbkdf2). Fallback to literal compare only if not a structured hash.
-    if ':' in (user.password_hash or ''):
-        valid = check_password_hash(user.password_hash, password)
-    else:
-        # Dev fallback for legacy seeded plain strings
-        valid = (user.password_hash == password)
+    # Plaintext password comparison per user's request
+    valid = (getattr(user, 'password', None) == password)
 
     if not valid or user.status != 'active':
         return jsonify(message='invalid credentials'), 401
@@ -71,7 +67,8 @@ def set_password():
     new_password = data.get('new_password')
     if not new_password:
         return jsonify(message='new_password required'), 400
-    user.password_hash = generate_password_hash(new_password)
+    # Store plaintext password per user's request
+    user.password = new_password
     db.session.commit()
     return jsonify(message='password updated')
 
@@ -135,7 +132,8 @@ def sso_callback():
             role = Role(name='staff')
             db.session.add(role)
             db.session.commit()
-        user = User(username=email, full_name=name, role_id=role.id, status='active', password_hash='')
+        # Create SSO user with empty local password
+        user = User(username=email, full_name=name, role_id=role.id, status='active', password='')
         db.session.add(user)
         db.session.commit()
 
