@@ -141,3 +141,140 @@ def sso_callback():
     # Redirect back to SPA with token in URL fragment to avoid logging it server-side
     front = '/'  # served by Flask static at root
     return redirect(f"{front}#token={token_str}")
+
+
+# ---------------------
+# GitHub OAuth2 SSO
+# ---------------------
+@bp.get('/sso/github/login')
+def sso_github_login():
+    oauth = _get_oauth()
+    # Register GitHub client if not already registered
+    if not hasattr(oauth, 'github'):
+        client_id = os.getenv('GITHUB_CLIENT_ID')
+        client_secret = os.getenv('GITHUB_CLIENT_SECRET')
+        oauth.register(
+            name='github',
+            client_id=client_id,
+            client_secret=client_secret,
+            access_token_url='https://github.com/login/oauth/access_token',
+            authorize_url='https://github.com/login/oauth/authorize',
+            api_base_url='https://api.github.com/',
+            client_kwargs={'scope': 'user:email'},
+        )
+    github = oauth.create_client('github')
+    redirect_uri = url_for('auth.sso_github_callback', _external=True)
+    return github.authorize_redirect(redirect_uri)
+
+
+@bp.get('/sso/github/callback')
+def sso_github_callback():
+    oauth = _get_oauth()
+    github = oauth.create_client('github')
+    try:
+        token = github.authorize_access_token()
+    except Exception:
+        return redirect(url_for('auth.sso_github_login'))
+    
+    # Get user info from GitHub API
+    resp = github.get('user', token=token)
+    info = resp.json()
+    if not info:
+        return jsonify(message='github user info missing'), 400
+    
+    # GitHub might not expose email publicly, try to get primary verified email
+    email = info.get('email')
+    if not email:
+        emails_resp = github.get('user/emails', token=token)
+        emails = emails_resp.json()
+        for e in emails:
+            if e.get('primary') and e.get('verified'):
+                email = e.get('email')
+                break
+    
+    name = info.get('name') or info.get('login') or email
+    username = email or info.get('login')  # fallback to login if no email
+    
+    if not username:
+        return jsonify(message='github username/email not found'), 400
+
+    # Find or create user
+    user = User.query.filter_by(username=username).first()
+    if not user:
+        role = Role.query.filter_by(name='staff').first()
+        if not role:
+            role = Role(name='staff')
+            db.session.add(role)
+            db.session.commit()
+        user = User(username=username, full_name=name, role_id=role.id, status='active', password='')
+        db.session.add(user)
+        db.session.commit()
+
+    token_str = create_access_token(identity=str(user.id), additional_claims={'role': user.role.name if user.role else None})
+    front = '/'
+    return redirect(f"{front}#token={token_str}")
+
+
+# ---------------------
+# Facebook OAuth2 SSO
+# ---------------------
+@bp.get('/sso/facebook/login')
+def sso_facebook_login():
+    oauth = _get_oauth()
+    if not hasattr(oauth, 'facebook'):
+        client_id = os.getenv('FACEBOOK_CLIENT_ID')
+        client_secret = os.getenv('FACEBOOK_CLIENT_SECRET')
+        oauth.register(
+            name='facebook',
+            client_id=client_id,
+            client_secret=client_secret,
+            access_token_url='https://graph.facebook.com/oauth/access_token',
+            authorize_url='https://www.facebook.com/dialog/oauth',
+            api_base_url='https://graph.facebook.com/',
+            client_kwargs={'scope': 'email public_profile'},
+        )
+    facebook = oauth.create_client('facebook')
+    redirect_uri = url_for('auth.sso_facebook_callback', _external=True)
+    return facebook.authorize_redirect(redirect_uri)
+
+
+@bp.get('/sso/facebook/callback')
+def sso_facebook_callback():
+    oauth = _get_oauth()
+    facebook = oauth.create_client('facebook')
+    try:
+        token = facebook.authorize_access_token()
+    except Exception:
+        return redirect(url_for('auth.sso_facebook_login'))
+    
+    # Get user info from Facebook Graph API
+    resp = facebook.get('me?fields=id,name,email', token=token)
+    info = resp.json()
+    if not info:
+        return jsonify(message='facebook user info missing'), 400
+    
+    email = info.get('email')
+    name = info.get('name') or email
+    fb_id = info.get('id')
+    
+    # Use email as username, fallback to facebook:ID if no email
+    username = email or f"facebook:{fb_id}"
+    
+    if not username:
+        return jsonify(message='facebook user info incomplete'), 400
+
+    # Find or create user
+    user = User.query.filter_by(username=username).first()
+    if not user:
+        role = Role.query.filter_by(name='staff').first()
+        if not role:
+            role = Role(name='staff')
+            db.session.add(role)
+            db.session.commit()
+        user = User(username=username, full_name=name, role_id=role.id, status='active', password='')
+        db.session.add(user)
+        db.session.commit()
+
+    token_str = create_access_token(identity=str(user.id), additional_claims={'role': user.role.name if user.role else None})
+    front = '/'
+    return redirect(f"{front}#token={token_str}")

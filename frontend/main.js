@@ -1097,6 +1097,20 @@ function init() {
       window.location.href = `${API_BASE}/auth/sso/login`;
     });
   }
+  // GitHub SSO login
+  const btnGh = el('btn-github');
+  if (btnGh) {
+    btnGh.addEventListener('click', () => {
+      window.location.href = `${API_BASE}/auth/sso/github/login`;
+    });
+  }
+  // Facebook SSO login
+  const btnFb = el('btn-facebook');
+  if (btnFb) {
+    btnFb.addEventListener('click', () => {
+      window.location.href = `${API_BASE}/auth/sso/facebook/login`;
+    });
+  }
   // If redirected back from SSO with token in hash
   const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
   const ssoToken = hash.get('token');
