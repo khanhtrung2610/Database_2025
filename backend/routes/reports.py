@@ -22,7 +22,49 @@ def low_stock():
 @bp.get('/monthly-in-out')
 @jwt_required()
 def monthly_in_out():
-    rows = db.session.execute(db.text('SELECT * FROM v_monthly_in_out ORDER BY ym DESC'))
+    date_from = request.args.get('from')
+    date_to = request.args.get('to')
+
+    where = []
+    params = {}
+    if date_from:
+        where.append("DATE(created_at) >= :from")
+        params['from'] = date_from
+    if date_to:
+        where.append("DATE(created_at) <= :to")
+        params['to'] = date_to
+
+    # Default to current month if no date filters
+    if not date_from and not date_to:
+        import datetime
+        now = datetime.datetime.now()
+        current_month_start = now.replace(day=1).strftime('%Y-%m-%d')
+        next_month = now.replace(day=28) + datetime.timedelta(days=4)
+        current_month_end = (next_month - datetime.timedelta(days=next_month.day)).strftime('%Y-%m-%d')
+        where.append("DATE(created_at) >= :from")
+        where.append("DATE(created_at) <= :to")
+        params['from'] = current_month_start
+        params['to'] = current_month_end
+
+    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+    sql = db.text(
+        f"""
+        SELECT
+          DATE_FORMAT(created_at, '%Y-%m') AS ym,
+          product_id,
+          warehouse_id,
+          SUM(CASE WHEN txn_type = 'IN' THEN quantity ELSE 0 END) AS qty_in,
+          SUM(CASE WHEN txn_type = 'OUT' THEN quantity ELSE 0 END) AS qty_out,
+          SUM(CASE WHEN txn_type IN ('IN','OUT') THEN 1 ELSE 0 END) AS txn_count,
+          SUM(CASE WHEN txn_type = 'IN' THEN 1 ELSE 0 END) AS txn_in_count,
+          SUM(CASE WHEN txn_type = 'OUT' THEN 1 ELSE 0 END) AS txn_out_count
+        FROM inventory_transactions
+        {where_sql}
+        GROUP BY ym, product_id, warehouse_id
+        ORDER BY ym DESC
+        """
+    )
+    rows = db.session.execute(sql, params)
     return jsonify(items=[dict(r) for r in rows.mappings().all()])
 
 
@@ -52,6 +94,70 @@ def weekly_in_out():
         """
     )
     rows = db.session.execute(sql).mappings().all()
+    return jsonify(items=[dict(r) for r in rows])
+
+
+@bp.get('/txns')
+@jwt_required()
+def txns_detail():
+    """
+    Return detailed inventory transactions with optional filters:
+    - from: YYYY-MM-DD (inclusive)
+    - to: YYYY-MM-DD (inclusive)
+    - warehouse_id: int
+    - product_id: int
+    Defaults to last 30 days if no date filters provided.
+    """
+    date_from = request.args.get('from')
+    date_to = request.args.get('to')
+    wid = request.args.get('warehouse_id', type=int)
+    pid = request.args.get('product_id', type=int)
+
+    where = []
+    params = {}
+    if date_from:
+        where.append("DATE(t.created_at) >= :from")
+        params['from'] = date_from
+    if date_to:
+        where.append("DATE(t.created_at) <= :to")
+        params['to'] = date_to
+    if wid:
+        where.append("t.warehouse_id = :wid")
+        params['wid'] = wid
+    if pid:
+        where.append("t.product_id = :pid")
+        params['pid'] = pid
+
+    # Default: last 30 days if no date filter
+    if not date_from and not date_to:
+        where.append("t.created_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 30 DAY)")
+
+    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+    sql = db.text(
+        f"""
+        SELECT
+          t.id,
+          t.created_at,
+          t.txn_type,
+          t.quantity,
+          t.ref_document,
+          t.reason,
+          p.sku,
+          p.name AS product_name,
+          w.code AS warehouse_code,
+          u.username AS created_by,
+          s.name AS supplier_name
+        FROM inventory_transactions t
+        JOIN products p ON p.id = t.product_id
+        JOIN warehouses w ON w.id = t.warehouse_id
+        LEFT JOIN suppliers s ON s.id = t.supplier_id
+        JOIN users u ON u.id = t.created_by
+        {where_sql}
+        ORDER BY t.created_at DESC, t.id DESC
+        LIMIT 500
+        """
+    )
+    rows = db.session.execute(sql, params).mappings().all()
     return jsonify(items=[dict(r) for r in rows])
 
 

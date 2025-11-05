@@ -32,8 +32,8 @@ def login():
     if not user:
         return jsonify(message='invalid credentials'), 401
 
-    # Plaintext password comparison per user's request
-    valid = (getattr(user, 'password', None) == password)
+    # Use hashed password check
+    valid = check_password_hash(user.password_hash, password)
 
     if not valid or user.status != 'active':
         return jsonify(message='invalid credentials'), 401
@@ -67,8 +67,8 @@ def set_password():
     new_password = data.get('new_password')
     if not new_password:
         return jsonify(message='new_password required'), 400
-    # Store plaintext password per user's request
-    user.password = new_password
+    # Store hashed password
+    user.password_hash = generate_password_hash(new_password)
     db.session.commit()
     return jsonify(message='password updated')
 
@@ -77,7 +77,7 @@ def set_password():
 # Google OIDC SSO
 # ---------------------
 def _get_oauth():
-    # Lazy init OAuth client bound to current_app
+
     oauth = getattr(current_app, '_oauth_client', None)
     if oauth is None:
         oauth = OAuth(current_app)
@@ -133,7 +133,7 @@ def sso_callback():
             db.session.add(role)
             db.session.commit()
         # Create SSO user with empty local password
-        user = User(username=email, full_name=name, role_id=role.id, status='active', password='')
+        user = User(username=email, full_name=name, role_id=role.id, status='active', password_hash='')
         db.session.add(user)
         db.session.commit()
 
@@ -206,7 +206,7 @@ def sso_github_callback():
             role = Role(name='staff')
             db.session.add(role)
             db.session.commit()
-        user = User(username=username, full_name=name, role_id=role.id, status='active', password='')
+        user = User(username=username, full_name=name, role_id=role.id, status='active', password_hash='')
         db.session.add(user)
         db.session.commit()
 
@@ -215,66 +215,3 @@ def sso_github_callback():
     return redirect(f"{front}#token={token_str}")
 
 
-# ---------------------
-# Facebook OAuth2 SSO
-# ---------------------
-@bp.get('/sso/facebook/login')
-def sso_facebook_login():
-    oauth = _get_oauth()
-    if not hasattr(oauth, 'facebook'):
-        client_id = os.getenv('FACEBOOK_CLIENT_ID')
-        client_secret = os.getenv('FACEBOOK_CLIENT_SECRET')
-        oauth.register(
-            name='facebook',
-            client_id=client_id,
-            client_secret=client_secret,
-            access_token_url='https://graph.facebook.com/oauth/access_token',
-            authorize_url='https://www.facebook.com/dialog/oauth',
-            api_base_url='https://graph.facebook.com/',
-            client_kwargs={'scope': 'email public_profile'},
-        )
-    facebook = oauth.create_client('facebook')
-    redirect_uri = url_for('auth.sso_facebook_callback', _external=True)
-    return facebook.authorize_redirect(redirect_uri)
-
-
-@bp.get('/sso/facebook/callback')
-def sso_facebook_callback():
-    oauth = _get_oauth()
-    facebook = oauth.create_client('facebook')
-    try:
-        token = facebook.authorize_access_token()
-    except Exception:
-        return redirect(url_for('auth.sso_facebook_login'))
-    
-    # Get user info from Facebook Graph API
-    resp = facebook.get('me?fields=id,name,email', token=token)
-    info = resp.json()
-    if not info:
-        return jsonify(message='facebook user info missing'), 400
-    
-    email = info.get('email')
-    name = info.get('name') or email
-    fb_id = info.get('id')
-    
-    # Use email as username, fallback to facebook:ID if no email
-    username = email or f"facebook:{fb_id}"
-    
-    if not username:
-        return jsonify(message='facebook user info incomplete'), 400
-
-    # Find or create user
-    user = User.query.filter_by(username=username).first()
-    if not user:
-        role = Role.query.filter_by(name='staff').first()
-        if not role:
-            role = Role(name='staff')
-            db.session.add(role)
-            db.session.commit()
-        user = User(username=username, full_name=name, role_id=role.id, status='active', password='')
-        db.session.add(user)
-        db.session.commit()
-
-    token_str = create_access_token(identity=str(user.id), additional_claims={'role': user.role.name if user.role else None})
-    front = '/'
-    return redirect(f"{front}#token={token_str}")

@@ -143,3 +143,27 @@ def reset_password(uid: int):
     user.password = new_password
     db.session.commit()
     return jsonify(message='password reset ok')
+
+
+@bp.delete('/<int:uid>')
+@jwt_required()
+def delete_user(uid: int):
+    if not require_manager():
+        return jsonify(message='forbidden'), 403
+    ident = get_jwt_identity()
+    try:
+        me = int(ident)
+    except Exception:
+        me = None
+    user = User.query.get(uid)
+    if not user:
+        return jsonify(message='not found'), 404
+    # Do not allow deleting yourself
+    if me and user.id == me:
+        return jsonify(message='cannot delete yourself'), 400
+    # Do not allow deleting managers
+    if user.role and user.role.name == 'manager':
+        return jsonify(message='cannot delete manager'), 400
+    db.session.delete(user)
+    db.session.commit()
+    return ('', 204)

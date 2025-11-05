@@ -9,7 +9,7 @@
   <link href="styles.css?v=1.0.1" rel="stylesheet">
 </head>
 <body>
-<nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark d-none" id="top-navbar">
   <div class="container-fluid">
     <a class="navbar-brand" href="#">Quản Lý kho </a>
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
@@ -40,34 +40,88 @@
   </div>
 </nav>
 
-<main class="container my-4">
+<!-- Sidebar -->
+<aside id="sidebar" class="sb d-none">
+  <div class="sb-header">
+    <div class="sb-logo"><i class="bi bi-box-seam"></i></div>
+    <div class="sb-title">Inventory</div>
+  </div>
+  <div class="sb-user">
+    <div class="sb-avatar"><i class="bi bi-person-circle"></i></div>
+    <div class="small text-muted">Welcome,</div>
+    <div id="current-user-side" class="sb-username">Guest</div>
+  </div>
+  <nav class="sb-menu">
+    <div class="sb-group">GENERAL</div>
+    <a class="sb-link nav-link" href="#" data-page="dashboard"><i class="bi bi-speedometer2 me-2"></i>Dashboard</a>
+    <a class="sb-link nav-link" href="#" data-page="products"><i class="bi bi-grid me-2"></i>Sản phẩm</a>
+    <div class="sb-group">Kho</div>
+    <a class="sb-link nav-link" href="#" data-page="reports"><i class="bi bi-graph-up me-2"></i>Báo cáo</a>
+    <a class="sb-link nav-link" href="#" data-page="warehouses"><i class="bi bi-buildings me-2"></i>Danh mục kho</a>
+    <a class="sb-link nav-link" href="#" data-page="suppliers"><i class="bi bi-truck me-2"></i>Nhà cung cấp</a>
+    <div class="sb-subtitle">Hoạt động</div>
+    <a class="sb-sublink dropdown-item" href="#" data-page="stock" data-mode="in"><i class="bi bi-box-arrow-in-down me-2"></i>Danh sách nhập</a>
+    <a class="sb-sublink dropdown-item" href="#" data-page="stock" data-mode="out"><i class="bi bi-box-arrow-up me-2"></i>Danh sách xuất</a>
+    <a class="sb-sublink dropdown-item" href="#" data-page="stock" data-mode="adjust"><i class="bi bi-sliders me-2"></i>Điều chỉnh</a>
+    <div class="sb-group">Quản lý</div>
+    <a class="sb-link nav-link" href="#" id="users-link-side" data-page="users" hidden><i class="bi bi-people me-2"></i>Người dùng</a>
+  </nav>
+  <div class="sb-footer">
+    <button class="btn btn-outline-light btn-sm w-100" id="btn-logout-side">Đăng xuất</button>
+  </div>
+  <div class="sb-copyright small">v1.0</div>
+  
+</aside>
+
+<main class="container-fluid with-sidebar">
   <!-- Login -->
   <section id="page-login">
     <div class="row justify-content-center">
-      <div class="col-md-4">
-        <div class="card shadow-sm">
-          <div class="card-body">
-            <h5 class="card-title">Đăng nhập</h5>
-            <div class="mb-3">
-              <label class="form-label">Username</label>
-              <input class="form-control" id="login-username" />
+      <div class="col-lg-4 col-md-6">
+        <div class="card shadow pro-login-card">
+          <div class="card-body p-4">
+            <div class="text-center mb-3">
+              <div class="brand-badge mb-2"><i class="bi bi-box-seam"></i></div>
+              <div class="h5 mb-0">Đăng nhập</div>
+              <div class="text-muted small">Truy cập hệ thống Quản Lý Kho</div>
             </div>
+
             <div class="mb-3">
-              <label class="form-label">Password</label>
-              <input type="password" class="form-control" id="login-password" />
+              <div class="input-group input-group-lg">
+                <span class="input-group-text"><i class="bi bi-person"></i></span>
+                <input class="form-control" id="login-username" placeholder="Username" autocomplete="username" />
+              </div>
             </div>
-            <button class="btn btn-primary w-100" id="btn-login">Đăng nhập</button>
+
+            <div class="mb-2">
+              <div class="input-group input-group-lg">
+                <span class="input-group-text"><i class="bi bi-lock"></i></span>
+                <input type="password" class="form-control" id="login-password" placeholder="Password" autocomplete="current-password" />
+                <button class="btn btn-outline-secondary" type="button" id="btn-toggle-pw"><i class="bi bi-eye"></i></button>
+              </div>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center mb-3">
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="login-remember" />
+                <label class="form-check-label" for="login-remember">Ghi nhớ</label>
+              </div>
+              <a href="#" class="small text-decoration-none text-muted" id="lnk-forgot">Quên mật khẩu?</a>
+            </div>
+
+            <button class="btn btn-primary w-100 btn-lg" id="btn-login">
+              <span class="spinner-border spinner-border-sm me-2 d-none" id="btn-login-spinner"></span>
+              Đăng nhập
+            </button>
+
             <div class="text-center text-muted my-3"><small>hoặc</small></div>
-            <button class="btn btn-outline-danger w-100" id="btn-google">
-              <span class="me-2">🔒</span> Đăng nhập với Google
-            </button>
-            <button class="btn btn-outline-dark w-100 mt-2" id="btn-github">
-              <span class="me-2">🐙</span> Đăng nhập với GitHub
-            </button>
-            <button class="btn btn-outline-primary w-100 mt-2" id="btn-facebook">
-              <span class="me-2">📘</span> Đăng nhập với Facebook
-            </button>
-            <div class="text-danger small mt-2" id="login-error"></div>
+
+            <div class="d-grid gap-2">
+              <button class="btn btn-outline-danger" id="btn-google"><i class="bi bi-google me-2"></i>Đăng nhập với Google</button>
+              <button class="btn btn-outline-dark" id="btn-github"><i class="bi bi-github me-2"></i>Đăng nhập với GitHub</button>
+            </div>
+
+            <div class="text-danger small mt-3" id="login-error"></div>
           </div>
         </div>
       </div>
@@ -294,8 +348,8 @@
     </div>
 
     <!-- Quick actions -->
-    <div class="card shadow-sm mt-3">
-      <div class="card-body d-flex flex-wrap gap-2">
+    <div class="card shadow-sm mt-3 recent-card">
+      <div class="card-body d-flex flex-wrap gap-2 align-items-center">
         <button class="btn btn-outline-success" id="qa-in"><i class="bi bi-box-arrow-in-down me-1"></i>Nhập kho</button>
         <button class="btn btn-outline-warning" id="qa-out"><i class="bi bi-box-arrow-up me-1"></i>Xuất kho</button>
         <button class="btn btn-outline-secondary" id="qa-adjust"><i class="bi bi-sliders me-1"></i>Điều chỉnh</button>
@@ -308,7 +362,7 @@
     <!-- Charts -->
     <div class="row g-4 mt-1">
       <div class="col-lg-8">
-        <div class="card">
+        <div class="card shadow-sm">
           <div class="card-header d-flex justify-content-between align-items-center">
             <span class="fw-semibold">Nhập/Xuất theo tháng/tuần</span>
             <div class="btn-group btn-group-sm" role="group" aria-label="time-scale">
@@ -322,7 +376,7 @@
         </div>
       </div>
       <div class="col-lg-4">
-        <div class="card">
+        <div class="card shadow-sm">
           <div class="card-header d-flex justify-content-between align-items-center">
             <span class="fw-semibold">Top biến động 30 ngày</span>
           </div>
@@ -334,7 +388,7 @@
     </div>
 
     <!-- Low-stock slider -->
-    <div class="card mt-4">
+    <div class="card shadow-sm mt-4">
       <div class="card-header d-flex justify-content-between align-items-center">
         <span class="fw-semibold">Cảnh báo tồn thấp</span>
       </div>
@@ -352,7 +406,7 @@
             <span class="visually-hidden">Next</span>
           </button>
         </div>
-        <div id="low-empty" class="text-muted" style="display:none">Không có mặt hàng tồn thấp</div>
+        <div id="low-empty" class="text-muted text-center py-4" style="display:none">Không có mặt hàng tồn thấp</div>
       </div>
     </div>
 
@@ -361,12 +415,12 @@
 
   <!-- Products -->
   <section id="page-products" class="d-none">
-    <div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="d-flex justify-content-between align-items-center mb-2">
       <h5 class="mb-0">Sản phẩm</h5>
       <div class="d-flex gap-2">
-        <input class="form-control form-control-sm" style="width:260px" placeholder="Tìm SKU/Tên..." id="prod-search" />
-        <select class="form-select form-select-sm" style="width:160px" id="prod-filter-status">
-          <option value="">Tất cả trạng thái</option>
+        <input class="form-control form-control-sm" style="width:200px" placeholder="Tìm SKU/Tên..." id="prod-search" />
+        <select class="form-select form-select-sm" style="width:140px" id="prod-filter-status">
+          <option value="">Tất cả</option>
           <option value="active">Active</option>
           <option value="inactive">Inactive</option>
         </select>
@@ -374,12 +428,29 @@
         <button class="btn btn-primary btn-sm" id="btn-new-product">Thêm</button>
       </div>
     </div>
-    <div id="grid-products" class="row g-3"></div>
+    <div class="table-wrap">
+      <table class="table table-pro">
+        <thead>
+          <tr>
+            <th style="width:60px">#</th>
+            <th>SKU</th>
+            <th>Tên sản phẩm</th>
+            <th>Danh mục</th>
+            <th style="width:100px">Hình ảnh</th>
+            <th>Đơn vị</th>
+            <th>Ngưỡng tồn</th>
+            <th>Trạng thái</th>
+            <th style="width:160px">Thao tác</th>
+          </tr>
+        </thead>
+        <tbody id="tbl-products"></tbody>
+      </table>
+    </div>
   </section>
 
   <!-- Stock operations (unified form) -->
   <section id="page-stock" class="d-none">
-    <div class="card shadow-sm">
+    <div class="card shadow-sm form-card">
       <div class="card-header d-flex justify-content-between align-items-center">
         <div>
           <span class="badge bg-secondary me-2">Mã phiếu</span>
@@ -387,9 +458,9 @@
         </div>
         <div>
           <div class="btn-group" role="group" aria-label="mode">
-            <button type="button" class="btn btn-outline-success btn-sm" data-mode-switch="in">Nhập</button>
-            <button type="button" class="btn btn-outline-warning btn-sm" data-mode-switch="out">Xuất</button>
-            <button type="button" class="btn btn-outline-secondary btn-sm" data-mode-switch="adjust">Điều chỉnh</button>
+            <button type="button" class="btn btn-outline-success btn-sm active" data-mode-switch="in"><i class="bi bi-box-arrow-in-down me-1"></i>Nhập</button>
+            <button type="button" class="btn btn-outline-warning btn-sm" data-mode-switch="out"><i class="bi bi-box-arrow-up me-1"></i>Xuất</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-mode-switch="adjust"><i class="bi bi-sliders me-1"></i>Điều chỉnh</button>
           </div>
         </div>
       </div>
@@ -398,35 +469,85 @@
           <div class="col-md-6">
             <div class="mb-3">
               <label class="form-label">Địa điểm (Kho)</label>
-              <select class="form-select" id="op-warehouse"></select>
+              <div class="input-group input-group-lg">
+                <span class="input-group-text"><i class="bi bi-building"></i></span>
+                <select class="form-select" id="op-warehouse"></select>
+              </div>
+              <div class="form-text">Chọn kho thực hiện giao dịch</div>
             </div>
             <div class="mb-3">
               <label class="form-label">Sản phẩm</label>
-              <select class="form-select" id="op-product"></select>
+              <div class="input-group input-group-lg">
+                <span class="input-group-text"><i class="bi bi-box-seam"></i></span>
+                <select class="form-select" id="op-product"></select>
+              </div>
+              <div class="form-text">SKU · Tên sản phẩm</div>
             </div>
             <div class="mb-3" id="op-supplier-wrap">
               <label class="form-label">Nhà cung cấp</label>
-              <select class="form-select" id="op-supplier"></select>
+              <div class="input-group input-group-lg">
+                <span class="input-group-text"><i class="bi bi-truck"></i></span>
+                <select class="form-select" id="op-supplier"></select>
+              </div>
             </div>
           </div>
           <div class="col-md-6">
             <div class="mb-3">
               <label class="form-label" id="op-qty-label">Số lượng</label>
-              <input class="form-control" id="op-qty" type="number" placeholder="VD: 10" />
+              <div class="input-group input-group-lg">
+                <span class="input-group-text"><i class="bi bi-123"></i></span>
+                <input class="form-control" id="op-qty" type="number" placeholder="VD: 10" />
+              </div>
+              <div class="form-text d-none" id="op-stock-info">
+                <i class="bi bi-info-circle me-1" id="op-stock-icon"></i><span id="op-stock-text">Tồn kho hiện tại: </span><span class="fw-semibold" id="op-current-stock">0</span><span id="op-stock-warning"></span>
+              </div>
             </div>
             <div class="mb-3">
               <label class="form-label">Lý do</label>
-              <input class="form-control" id="op-reason" placeholder="Mô tả ngắn..." />
+              <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-card-text"></i></span>
+                <input class="form-control" id="op-reason" placeholder="Mô tả ngắn..." />
+              </div>
             </div>
             <div class="mb-3">
               <label class="form-label">Tài liệu tham chiếu</label>
-              <input class="form-control" id="op-ref" placeholder="PO-0001 / SO-0001 / ADJ-0001" />
+              <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-link-45deg"></i></span>
+                <input class="form-control" id="op-ref" placeholder="PO-0001 / SO-0001 / ADJ-0001" />
+              </div>
             </div>
           </div>
         </div>
-        <div class="d-flex gap-2">
-          <button class="btn btn-primary" id="btn-op-save">Lưu</button>
+        <div class="d-flex gap-2 mt-2">
+          <button class="btn btn-primary" id="btn-op-save">
+            <span class="spinner-border spinner-border-sm me-2 d-none" id="btn-op-spinner"></span>
+            Cập nhật
+          </button>
           <button class="btn btn-outline-secondary" id="btn-op-reset">Hủy bỏ</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Recent Transactions -->
+    <div class="card shadow-sm mt-3">
+      <div class="card-header">
+        <span class="fw-semibold" id="recent-title">Giao dịch gần đây</span>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-wrap">
+          <table class="table table-pro mb-0">
+            <thead>
+              <tr>
+                <th style="width:80px">Mã phiếu</th>
+                <th>Sản phẩm</th>
+                <th>Kho</th>
+                <th style="width:100px">Số lượng</th>
+                <th>Lý do</th>
+                <th style="width:140px">Thời gian</th>
+              </tr>
+            </thead>
+            <tbody id="tbl-recent-tx"></tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -436,7 +557,7 @@
   <section id="page-reports" class="d-none">
 
     <!-- Filters toolbar -->
-    <div class="card shadow-sm sticky-top" style="top:66px; z-index: 9;">
+    <div class="card shadow-sm sticky-top" style="top:10px; z-index: 9;">
       <div class="card-body d-flex flex-wrap gap-2 align-items-end">
         <div>
           <label class="form-label mb-1">Kho</label>
@@ -463,11 +584,11 @@
     </div>
 
     <!-- KPIs -->
-    <div class="row g-3 mt-1" id="rep-kpis">
-      <div class="col-md-2"><div class="card kpi"><div class="card-body"><div class="kpi-title">SKU</div><div class="kpi-value" id="rep-kpi-sku">0</div></div></div></div>
-      <div class="col-md-2"><div class="card kpi"><div class="card-body"><div class="kpi-title">Tổng tồn</div><div class="kpi-value" id="rep-kpi-qty">0</div></div></div></div>
-      <div class="col-md-2"><div class="card kpi"><div class="card-body"><div class="kpi-title">Cảnh báo</div><div class="kpi-value" id="rep-kpi-low">0</div></div></div></div>
-      <div class="col-md-2"><div class="card kpi"><div class="card-body"><div class="kpi-title">Giao dịch</div><div class="kpi-value" id="rep-kpi-tx">0</div></div></div></div>
+    <div class="row g-2 mt-1" id="rep-kpis">
+      <div class="col-6 col-md-3"><div class="card kpi"><div class="card-body"><div class="kpi-title">SKU</div><div class="kpi-value" id="rep-kpi-sku">0</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="card kpi"><div class="card-body"><div class="kpi-title">Tổng tồn</div><div class="kpi-value" id="rep-kpi-qty">0</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="card kpi"><div class="card-body"><div class="kpi-title">Cảnh báo</div><div class="kpi-value" id="rep-kpi-low">0</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="card kpi"><div class="card-body"><div class="kpi-title">Giao dịch</div><div class="kpi-value" id="rep-kpi-tx">0</div></div></div></div>
     </div>
 
     <!-- Tabs -->
@@ -519,6 +640,31 @@
         <div class="card">
           <div class="card-body">
             <canvas id="rep-chart-time"></canvas>
+          </div>
+        </div>
+        <div class="card mt-3">
+          <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <div class="fw-semibold">Giao dịch chi tiết</div>
+              <div class="text-muted small" id="rep-txns-hint"></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table table-pro">
+                <thead>
+                  <tr>
+                    <th>Thời gian</th>
+                    <th>Loại</th>
+                    <th>SKU</th>
+                    <th>Tên SP</th>
+                    <th>Kho</th>
+                    <th class="cell-num">SL</th>
+                    <th>Ref</th>
+                    <th>Ghi chú</th>
+                  </tr>
+                </thead>
+                <tbody id="report-txns"></tbody>
+              </table>
+            </div>
           </div>
         </div>
       </div>

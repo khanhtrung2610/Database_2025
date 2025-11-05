@@ -15,6 +15,40 @@ function setAuth(t, user) {
   renderNav();
 }
 
+async function loadReportTxns({ wid=null, pid=null, dateFrom='', dateTo='' }={}) {
+  const params = new URLSearchParams();
+  if (wid) params.set('warehouse_id', wid);
+  if (pid) params.set('product_id', pid);
+  if (dateFrom) params.set('from', dateFrom);
+  if (dateTo) params.set('to', dateTo);
+  const data = await api(`/reports/txns?${params.toString()}`);
+  const tb = el('report-txns'); if (!tb) return;
+  tb.innerHTML = '';
+  (data.items||[]).forEach(r=>{
+    const tr = document.createElement('tr');
+    const when = new Date(r.created_at).toLocaleString();
+    const qty = r.txn_type === 'OUT' ? -Number(r.quantity||0) : Number(r.quantity||0);
+    tr.innerHTML = `
+      <td>${when}</td>
+      <td>${r.txn_type}</td>
+      <td>${r.sku}</td>
+      <td>${r.product_name}</td>
+      <td>${r.warehouse_code}</td>
+      <td class="cell-num">${qty}</td>
+      <td>${r.ref_document||''}</td>
+      <td>${r.reason||''}</td>`;
+    tb.appendChild(tr);
+  });
+  const hint = el('rep-txns-hint');
+  if (hint) {
+    const parts = [];
+    if (dateFrom || dateTo) parts.push(`Khoảng: ${dateFrom||'...'} → ${dateTo||'...'}`);
+    if (wid) parts.push(`Kho: ${wid}`);
+    if (pid) parts.push(`SP: ${pid}`);
+    hint.textContent = parts.join(' · ');
+  }
+}
+
 async function loadSuppliers() {
   const res = await api('/suppliers/');
   const items = res.items || [];
@@ -156,7 +190,7 @@ function bindReportTabShown() {
   });
 }
 
-async function renderReportsTimeChart(scale, data) {
+async function renderReportsTimeChart(scale, data, range = {}) {
   const ctx = el('rep-chart-time');
   if (!ctx) return;
   if (chartReportsTime) chartReportsTime.destroy();
@@ -182,14 +216,48 @@ async function renderReportsTimeChart(scale, data) {
     inData = orderedKeys.map(k=>by[k].in);
     outData = orderedKeys.map(k=>by[k].out);
   }
-  chartReportsTime = new Chart(ctx, {
+  const cfg = {
     type: 'bar',
     data: { labels, datasets: [
       { label: 'Nhập', backgroundColor: '#198754', data: inData },
       { label: 'Xuất', backgroundColor: '#dc3545', data: outData },
     ]},
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } },
-  });
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { position: 'bottom' }, tooltip: { enabled: true } },
+      onClick: async (evt, elements) => {
+        if (!elements?.length) return;
+        const idx = elements[0].index;
+        const label = labels[idx];
+        // Derive date range by scale
+        let dateFrom = '', dateTo = '';
+        if (scale === 'month') {
+          // label is YYYY-MM
+          const [y,m] = label.split('-');
+          dateFrom = `${y}-${m}-01`;
+          const last = new Date(Number(y), Number(m), 0).getDate();
+          dateTo = `${y}-${m}-${String(last).padStart(2,'0')}`;
+        } else if (scale === 'week') {
+          // label is ISO YYYY-WW (we fallback to last 7 days from today for simplicity)
+          const now = new Date();
+          const end = new Date(now);
+          const start = new Date(now); start.setDate(now.getDate()-6);
+          dateFrom = start.toISOString().slice(0,10);
+          dateTo = end.toISOString().slice(0,10);
+        } else {
+          // scale day: labels are dd/mm; assume current year
+          const [dd,mm] = label.split('/');
+          const y = new Date().getFullYear();
+          const d = `${y}-${mm}-${dd}`;
+          dateFrom = d; dateTo = d;
+        }
+        await loadReportTxns({ dateFrom, dateTo });
+        const hint = el('rep-txns-hint');
+        if (hint) hint.textContent = `Chi tiết cho khoảng: ${dateFrom} → ${dateTo}`;
+      }
+    },
+  };
+  chartReportsTime = new Chart(ctx, cfg);
 }
 
 function bindReportScale() {
@@ -224,7 +292,10 @@ function bindReportFilters() {
     if (kLow) kLow.textContent = low.length;
     if (kTx) {
       const monthly = (window._reportsCache?.monthly || []).filter(r => matchPW(r, pid, wid));
-      kTx.textContent = monthly.reduce((s, r) => s + Number(r.txn_count || 0), 0);
+      const totalTxns = monthly.reduce((s, r) => s + Number(r.txn_count || 0), 0);
+      const totalInTxns = monthly.reduce((s, r) => s + Number(r.txn_in_count || 0), 0);
+      const totalOutTxns = monthly.reduce((s, r) => s + Number(r.txn_out_count || 0), 0);
+      kTx.textContent = `${totalTxns} (${totalInTxns} nhập, ${totalOutTxns} xuất)`;
     }
 
     // Tables
@@ -237,8 +308,16 @@ function bindReportFilters() {
     const activeScale = el('rep-scale-week')?.classList.contains('active') ? 'week' : el('rep-scale-day')?.classList.contains('active') ? 'day' : 'month';
     const monthly = window._reportsCache?.monthly || [];
     renderReportsTimeChart(activeScale, monthly, { dateFrom, dateTo });
+    // Load detailed txns under chart
+    loadReportTxns({ wid, pid, dateFrom, dateTo });
   };
   el('rep-apply')?.addEventListener('click', apply);
+  // Auto-apply when filter changes
+  ['rep-filter-warehouse','rep-filter-product','rep-filter-from','rep-filter-to'].forEach(id => {
+    const c = el(id); if (c && !c._bound) { c._bound = true; c.addEventListener('change', apply); }
+  });
+  // Run once on first load so không cần bấm "Áp dụng"
+  apply();
   el('rep-clear')?.addEventListener('click', ()=>{
     if (el('rep-filter-warehouse')) el('rep-filter-warehouse').value='';
     if (el('rep-filter-product')) el('rep-filter-product').value='';
@@ -292,17 +371,25 @@ function renderNav() {
   const btnLogout = el('btn-logout');
   const usersLink = el('users-link');
   const cur = el('current-user');
+  const sidebar = document.getElementById('sidebar');
+  const curSide = el('current-user-side');
+  const usersLinkSide = el('users-link-side');
 
   if (token && currentUser) {
     navLinks.hidden = false;
     btnLogout.hidden = false;
     cur.textContent = `${currentUser.full_name} (${currentUser.role})`;
     usersLink.hidden = currentUser.role !== 'manager';
+    if (sidebar) sidebar.classList.remove('d-none');
+    if (curSide) curSide.textContent = `${currentUser.full_name}`;
+    if (usersLinkSide) usersLinkSide.hidden = currentUser.role !== 'manager';
     showPage('dashboard');
   } else {
     navLinks.hidden = true;
     btnLogout.hidden = true;
     cur.textContent = '';
+    if (sidebar) sidebar.classList.add('d-none');
+    if (curSide) curSide.textContent = 'Guest';
     showPage('login');
   }
 }
@@ -319,15 +406,22 @@ async function tryLoadMe() {
 
 // Login handlers
 async function handleLogin() {
-  const username = el('login-username').value.trim();
-  const password = el('login-password').value;
+  const username = el('login-username')?.value.trim() || '';
+  const password = el('login-password')?.value || '';
   el('login-error').textContent = '';
+  const btn = el('btn-login');
+  const sp = el('btn-login-spinner');
+  if (btn) btn.disabled = true;
+  if (sp) sp.classList.remove('d-none');
   try {
     const data = await api('/auth/login', { method: 'POST', body: { username, password } });
     setAuth(data.access_token, data.user);
     await loadDashboard();
   } catch (e) {
     el('login-error').textContent = 'Đăng nhập thất bại';
+  } finally {
+    if (btn) btn.disabled = false;
+    if (sp) sp.classList.add('d-none');
   }
 }
 
@@ -372,7 +466,10 @@ async function loadDashboard() {
   const warehouses = new Set((currentStock.items || []).map((r) => r.warehouse_id));
   el('kpi-warehouses').textContent = warehouses.size;
   el('kpi-low').textContent = (lowStock.items || []).length;
-  el('kpi-tx').textContent = (monthly.items || []).reduce((s, r) => s + (r.txn_count || 0), 0);
+  const totalTxns = (monthly.items || []).reduce((s, r) => s + (r.txn_count || 0), 0);
+  const totalInTxns = (monthly.items || []).reduce((s, r) => s + (r.txn_in_count || 0), 0);
+  const totalOutTxns = (monthly.items || []).reduce((s, r) => s + (r.txn_out_count || 0), 0);
+  el('kpi-tx').textContent = `${totalTxns} (${totalInTxns} nhập, ${totalOutTxns} xuất)`;
 
   // Low-stock slider
   const lowInner = el('low-carousel-inner');
@@ -537,54 +634,57 @@ function genColors(n) {
 async function loadProducts() {
   const data = await api('/products/');
   const items = data.items || [];
-  const grid = el('grid-products');
-  if (!grid) return; grid.innerHTML = '';
+  const tbody = el('tbl-products');
+  if (!tbody) return;
   const qInput = el('prod-search');
   const stSel = el('prod-filter-status');
 
-  const renderGrid = (list) => {
-    grid.innerHTML = '';
+  const renderTable = (list) => {
+    tbody.innerHTML = '';
     if (!list.length) {
-      grid.innerHTML = '<div class="text-muted">Không có sản phẩm</div>';
+      tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted">Không có sản phẩm</td></tr>';
       return;
     }
-    list.forEach(p => {
-      const col = document.createElement('div'); col.className = 'col-12 col-sm-6 col-md-4 col-lg-3';
-      col.innerHTML = `
-        <div class="card h-100 product-card" data-id="${p.id}" style="cursor:pointer">
-          <img src="${p.image_url}" alt="${p.name}" onerror="this.src='https://via.placeholder.com/400?text=No+Image'" />
-          <div class="card-body">
-            <div class="small text-muted">${p.sku}</div>
-            <div class="fw-semibold text-truncate" title="${p.name}">${p.name}</div>
-            <div class="d-flex justify-content-between align-items-center mt-1">
-              <span class="badge ${p.status==='active'?'bg-success':'bg-secondary'}">${p.status}</span>
-              <div class="btn-group btn-group-sm">
-                <button class="btn btn-outline-primary" data-view="${p.id}">Xem</button>
-                ${currentUser?.role==='manager' ? `<button class="btn btn-outline-danger" data-del="${p.id}">Xóa</button>` : ''}
-              </div>
-            </div>
+    list.forEach((p, idx) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${idx + 1}</td>
+        <td>${p.sku}</td>
+        <td>${p.name}</td>
+        <td>${p.category || '-'}</td>
+        <td class="text-center">
+          <img src="${p.image_url}" alt="${p.name}" 
+               onerror="this.src='https://via.placeholder.com/80?text=No+Image'" 
+               style="width:60px; height:60px; object-fit:cover; border-radius:4px; cursor:pointer;"
+               data-view="${p.id}" />
+        </td>
+        <td>${p.unit}</td>
+        <td>${p.reorder_level}</td>
+        <td><span class="status-chip ${p.status==='active'?'success':'danger'}">${p.status}</span></td>
+        <td>
+          <div class="btn-group btn-group-sm">
+            <button class="btn btn-action-view" data-view="${p.id}" title="Xem"><i class="bi bi-eye"></i></button>
+            ${currentUser?.role==='manager' ? `
+              <button class="btn btn-action-edit" data-edit="${p.id}" title="Sửa"><i class="bi bi-pencil"></i></button>
+              <button class="btn btn-action-del" data-del="${p.id}" title="Xóa"><i class="bi bi-trash"></i></button>
+            ` : ''}
           </div>
-        </div>`;
-      grid.appendChild(col);
+        </td>`;
+      tbody.appendChild(tr);
     });
     // bind events
-    grid.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', (e)=>{ e.stopPropagation(); openProductModal(Number(b.getAttribute('data-view')), items); }));
-    grid.querySelectorAll('.product-card').forEach(c => c.addEventListener('click', ()=> openProductModal(Number(c.getAttribute('data-id')), items)));
+    tbody.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', ()=> openProductModal(Number(b.getAttribute('data-view')), items)));
     if (currentUser?.role === 'manager') {
-      grid.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', async (e)=>{
-        e.stopPropagation();
+      tbody.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', ()=> {
+        const p = items.find(x=>x.id===Number(b.getAttribute('data-edit')));
+        if (p) openProdCrudModal({...p});
+      }));
+      tbody.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', async ()=>{
         const id = Number(b.getAttribute('data-del'));
         if (!confirm('Xóa sản phẩm này?')) return;
         await api(`/products/${id}`, { method: 'DELETE' });
         await loadProducts();
       }));
-      // add edit button in product card header area
-      grid.querySelectorAll('.product-card .btn-group').forEach(group => {
-        const id = Number(group.parentElement.parentElement.parentElement.getAttribute('data-id'));
-        const btn = document.createElement('button'); btn.className='btn btn-outline-primary'; btn.textContent='Sửa';
-        btn.addEventListener('click', (e)=>{ e.stopPropagation(); const p = items.find(x=>x.id===id); if (p) openProdCrudModal({...p}); });
-        group.insertBefore(btn, group.firstChild);
-      });
     }
   };
 
@@ -596,11 +696,11 @@ async function loadProducts() {
       const okS = !st || p.status === st;
       return okQ && okS;
     });
-    renderGrid(filtered);
+    renderTable(filtered);
   };
   qInput?.addEventListener('input', applyFilter);
   stSel?.addEventListener('change', applyFilter);
-  renderGrid(items);
+  renderTable(items);
 
   // Export
   el('btn-export-products').onclick = () => exportProductsCsv(items);
@@ -699,7 +799,7 @@ async function loadWarehouses() {
   }
 }
 
-function openWhModal(data) {
+async function openWhModal(data) {
   const idEl = el('wh-id');
   el('wh-code').value = data?.code || '';
   el('wh-name').value = data?.name || '';
@@ -817,14 +917,34 @@ async function loadReports() {
 function bindStockOps() {
   // helper to disable/enable button during request
   const withBusy = async (btn, fn) => {
-    btn.disabled = true;
-    try { await fn(); } finally { btn.disabled = false; }
+    const sp = btn?.querySelector('.spinner-border');
+    if (btn) btn.disabled = true;
+    if (sp) sp.classList.remove('d-none');
+    try { await fn(); }
+    finally { if (btn) btn.disabled = false; if (sp) sp.classList.add('d-none'); }
   };
 
   // Mode switch buttons inside the unified form
   document.querySelectorAll('[data-mode-switch]').forEach((b) => {
-    b.addEventListener('click', () => setOpMode(b.getAttribute('data-mode-switch')));
+    if (b._bound) return; b._bound = true;
+    b.addEventListener('click', () => {
+      document.querySelectorAll('[data-mode-switch]').forEach(x=>x.classList.remove('active'));
+      b.classList.add('active');
+      setOpMode(b.getAttribute('data-mode-switch'));
+    });
   });
+
+  // Watch warehouse + product changes to fetch current stock
+  const whSel = el('op-warehouse');
+  const prSel = el('op-product');
+  if (whSel && !whSel._stockBound) {
+    whSel._stockBound = true;
+    whSel.addEventListener('change', fetchCurrentStock);
+  }
+  if (prSel && !prSel._stockBound) {
+    prSel._stockBound = true;
+    prSel.addEventListener('change', fetchCurrentStock);
+  }
 
   // Save / Reset buttons
   el('btn-op-save').onclick = async () => {
@@ -835,6 +955,16 @@ function bindStockOps() {
       const qty = Number(el('op-qty').value);
       if (!pid || !wid || (!qty && mode==='adjust') || (qty<=0 && mode!=='adjust')) {
         alert('Vui lòng chọn SP, Kho và nhập số lượng hợp lệ'); return; }
+      
+      // Validate OUT: check current stock
+      if (mode === 'out') {
+        const currentStock = Number(el('op-current-stock').textContent || 0);
+        if (qty > currentStock) {
+          alert(`Không thể xuất ${qty} sản phẩm. Số lượng tồn kho hiện tại chỉ còn ${currentStock}.`);
+          return;
+        }
+      }
+
       let body = { product_id: pid, warehouse_id: wid, reason: el('op-reason').value, ref_document: el('op-ref').value };
       if (mode === 'in') {
         body.quantity = qty;
@@ -852,6 +982,8 @@ function bindStockOps() {
         catch { alert('Điều chỉnh thất bại'); }
       }
       genDocCode(); // cập nhật mã phiếu tiếp theo
+      await fetchCurrentStock(); // refresh stock display
+      await loadRecentTransactions(mode); // refresh recent transactions
     });
   };
   el('btn-op-reset').onclick = () => resetOpForm();
@@ -870,6 +1002,7 @@ function resetOpForm() {
   el('op-qty').value = '';
   el('op-reason').value = '';
   el('op-ref').value = '';
+  el('op-stock-info').classList.add('d-none');
 }
 
 function setOpMode(mode) {
@@ -879,14 +1012,107 @@ function setOpMode(mode) {
   if (mode === 'in') {
     el('op-qty-label').textContent = 'Số lượng nhập';
     el('op-supplier-wrap').classList.remove('d-none');
+    el('op-stock-info').classList.add('d-none');
+    el('recent-title').textContent = 'Nhập kho gần đây';
   } else if (mode === 'out') {
     el('op-qty-label').textContent = 'Số lượng xuất';
     el('op-supplier-wrap').classList.add('d-none');
+    fetchCurrentStock();
+    el('recent-title').textContent = 'Xuất kho gần đây';
   } else {
     el('op-qty-label').textContent = 'Delta (+/-)';
     el('op-supplier-wrap').classList.add('d-none');
+    el('op-stock-info').classList.add('d-none');
+    el('recent-title').textContent = 'Điều chỉnh gần đây';
   }
   genDocCode();
+  loadRecentTransactions(mode);
+}
+
+async function fetchCurrentStock() {
+  const pid = Number(el('op-product').value);
+  const wid = Number(el('op-warehouse').value);
+  const mode = el('page-stock')?.getAttribute('data-mode') || 'in';
+  const stockInfo = el('op-stock-info');
+  const stockSpan = el('op-current-stock');
+  const stockIcon = el('op-stock-icon');
+  const stockWarning = el('op-stock-warning');
+  
+  console.log('fetchCurrentStock called', { pid, wid, mode });
+  
+  if (!stockInfo || !stockSpan) {
+    console.log('Missing stock elements');
+    return;
+  }
+  
+  if (!pid || !wid || mode !== 'out') {
+    stockInfo.classList.add('d-none');
+    console.log('Hide stock info', { pid, wid, mode });
+    return;
+  }
+  
+  try {
+    const data = await api(`/reports/current-stock`);
+    const items = data.items || [];
+    const current = items.find(it => it.product_id === pid && it.warehouse_id === wid);
+    const qty = current ? current.qty_on_hand : 0;
+    stockSpan.textContent = qty;
+    stockInfo.classList.remove('d-none');
+    
+    // Color coding and icon
+    if (qty === 0) {
+      stockInfo.className = 'form-text text-danger';
+      stockIcon.className = 'bi bi-exclamation-triangle me-1';
+      stockWarning.textContent = ' - Hết hàng!';
+    } else if (qty < 10) {
+      stockInfo.className = 'form-text text-warning';
+      stockIcon.className = 'bi bi-exclamation-circle me-1';
+      stockWarning.textContent = ' - Sắp hết';
+    } else {
+      stockInfo.className = 'form-text text-info';
+      stockIcon.className = 'bi bi-info-circle me-1';
+      stockWarning.textContent = '';
+    }
+  } catch (err) {
+    console.error('Fetch stock error:', err);
+    stockInfo.classList.add('d-none');
+  }
+}
+
+async function loadRecentTransactions(mode) {
+  const tbody = el('tbl-recent-tx');
+  if (!tbody) return;
+  
+  const typeMap = { 'in': 'IN', 'out': 'OUT', 'adjust': 'ADJUST' };
+  const txnType = typeMap[mode] || 'IN';
+  
+  try {
+    const data = await api(`/stock/recent?type=${txnType}&limit=10`);
+    const items = data.items || [];
+    
+    tbody.innerHTML = '';
+    if (!items.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted">Chưa có giao dịch</td></tr>';
+      return;
+    }
+    
+    items.forEach(tx => {
+      const tr = document.createElement('tr');
+      const created = tx.created_at ? new Date(tx.created_at).toLocaleString('vi-VN') : '-';
+      tr.innerHTML = `
+        <td><code class="small">${tx.txn_code}</code></td>
+        <td>${tx.product_sku} - ${tx.product_name}</td>
+        <td>${tx.warehouse_code} - ${tx.warehouse_name}</td>
+        <td class="text-end fw-semibold">${tx.quantity}</td>
+        <td>${tx.reason || '-'}</td>
+        <td class="small text-muted">${created}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  } catch (err) {
+    console.error('Load recent transactions error:', err);
+    tbody.innerHTML = '<tr><td colspan="6" class="text-center text-danger">Lỗi tải dữ liệu</td></tr>';
+  }
 }
 
 async function ensureCatalogsLoaded() {
@@ -903,6 +1129,25 @@ async function ensureCatalogsLoaded() {
   // Always fill current UI controls
   fillStockDropdowns();
   fillUnifiedStockDropdowns();
+}
+
+// Force refresh catalogs after CRUD and update UI controls immediately
+async function refreshCatalogs() {
+  const [prods, whs, sups] = await Promise.all([
+    api('/catalog/products-min'),
+    api('/catalog/warehouses'),
+    api('/catalog/suppliers'),
+  ]);
+  catalog.products = prods.items || [];
+  catalog.warehouses = whs.items || [];
+  catalog.suppliers = sups.items || [];
+  fillStockDropdowns();
+  fillUnifiedStockDropdowns();
+  // Refresh report filters if present
+  const whSel = el('rep-filter-warehouse');
+  const prSel = el('rep-filter-product');
+  if (whSel) whSel.innerHTML = '<option value="">-- Tất cả --</option>' + catalog.warehouses.map(w=>`<option value="${w.id}">${w.code} - ${w.name}</option>`).join('');
+  if (prSel) prSel.innerHTML = '<option value="">-- Tất cả --</option>' + catalog.products.map(p=>`<option value="${p.id}">${p.sku} - ${p.name}</option>`).join('');
 }
 
 function fillStockDropdowns() {
@@ -933,8 +1178,16 @@ function fillUnifiedStockDropdowns() {
 }
 
 async function loadUsers() {
-  if (currentUser?.role !== 'manager') return;
-  const data = await api('/users/');
+  if (currentUser?.role !== 'manager') { showPage('dashboard'); return; }
+  let data;
+  try {
+    data = await api('/users/');
+  } catch (e) {
+    // Likely 403 if current user is no longer manager
+    showPage('dashboard');
+    renderNav();
+    return;
+  }
   const tbody = el('tbl-users');
   tbody.innerHTML = '';
   (data.items || []).forEach((u) => {
@@ -950,6 +1203,7 @@ async function loadUsers() {
           <button class="btn btn-outline-primary" data-edit="${u.id}">Sửa</button>
           <button class="btn btn-outline-secondary" data-reset="${u.id}">Reset PW</button>
           ${u.status==='active' ? `<button class="btn btn-outline-warning" data-deact="${u.id}">Disable</button>` : `<button class="btn btn-outline-success" data-act="${u.id}">Enable</button>`}
+          <button class="btn btn-outline-danger" data-del="${u.id}">Xóa</button>
         </div>
       </td>`;
     tbody.appendChild(tr);
@@ -962,6 +1216,25 @@ async function loadUsers() {
   tbody.querySelectorAll('button[data-reset]').forEach((b) => b.addEventListener('click', async () => {
     const id = Number(b.getAttribute('data-reset'));
     openUserPwModal(id);
+  }));
+  // Activate/Deactivate
+  tbody.querySelectorAll('button[data-deact]').forEach((b) => b.addEventListener('click', async () => {
+    const id = Number(b.getAttribute('data-deact'));
+    await api(`/users/${id}/deactivate`, { method:'POST' });
+    await loadUsers();
+  }));
+  tbody.querySelectorAll('button[data-act]').forEach((b) => b.addEventListener('click', async () => {
+    const id = Number(b.getAttribute('data-act'));
+    await api(`/users/${id}/activate`, { method:'POST' });
+    await loadUsers();
+  }));
+  // Delete
+  tbody.querySelectorAll('button[data-del]').forEach((b) => b.addEventListener('click', async () => {
+    const id = Number(b.getAttribute('data-del'));
+    if (confirm('Xóa người dùng này? Hành động không thể hoàn tác.')) {
+      await api(`/users/${id}`, { method:'DELETE' });
+      await loadUsers();
+    }
   }));
   el('btn-new-user').onclick = () => openUserModal(null);
 }
@@ -990,6 +1263,7 @@ function openSupModal(data) {
     };
     if (!body.name) { alert('Tên là bắt buộc'); return; }
     if (idEl.value) await api(`/suppliers/${idEl.value}`, { method:'PUT', body }); else await api('/suppliers/', { method:'POST', body });
+    await refreshCatalogs();
     modal.hide(); await loadSuppliers(); btn.removeEventListener('click', handler);
   };
   btn.addEventListener('click', handler);
@@ -1029,6 +1303,7 @@ function openProdCrudModal(data) {
     } else {
       await api('/products/', { method:'POST', body });
     }
+    await refreshCatalogs();
     modal.hide(); await loadProducts(); btn.removeEventListener('click', handler);
   };
   btn.addEventListener('click', handler);
@@ -1054,7 +1329,16 @@ function openUserModal(data) {
       // update full_name, status; role via set-role if changed
       await api(`/users/${idEl.value}`, { method:'PUT', body: { full_name: el('user-fullname').value.trim(), status: el('user-status').value } });
       // set role if changed
-      await api(`/users/${idEl.value}/set-role`, { method:'POST', body: { role: el('user-role').value } });
+      const newRole = el('user-role').value;
+      if (data?.role !== newRole) {
+        await api(`/users/${idEl.value}/set-role`, { method:'POST', body: { role: newRole } });
+        // If editing myself and I lost manager role, update UI state
+        if (currentUser && Number(idEl.value) === Number(currentUser.id) && newRole !== 'manager') {
+          currentUser.role = newRole;
+          renderNav();
+          showPage('dashboard');
+        }
+      }
     } else {
       const payload = {
         username: el('user-username').value.trim(),
@@ -1090,6 +1374,9 @@ function init() {
   bindNav();
   bindStockOps();
   el('btn-login').addEventListener('click', handleLogin);
+  // Sidebar logout button
+  const btnLogoutSide = el('btn-logout-side');
+  if (btnLogoutSide && !btnLogoutSide._bound) { btnLogoutSide._bound = true; btnLogoutSide.addEventListener('click', ()=> setAuth(null, null)); }
   // Google SSO login
   const btnG = el('btn-google');
   if (btnG) {
@@ -1104,13 +1391,21 @@ function init() {
       window.location.href = `${API_BASE}/auth/sso/github/login`;
     });
   }
-  // Facebook SSO login
-  const btnFb = el('btn-facebook');
-  if (btnFb) {
-    btnFb.addEventListener('click', () => {
-      window.location.href = `${API_BASE}/auth/sso/facebook/login`;
+  // Toggle show/hide password
+  const btnPw = el('btn-toggle-pw');
+  const pw = el('login-password');
+  if (btnPw && pw) {
+    btnPw.addEventListener('click', () => {
+      const isPwd = pw.getAttribute('type') === 'password';
+      pw.setAttribute('type', isPwd ? 'text' : 'password');
+      btnPw.innerHTML = `<i class="bi ${isPwd ? 'bi-eye-slash' : 'bi-eye'}"></i>`;
+      pw.focus();
     });
   }
+  // Submit on Enter
+  const userIn = el('login-username');
+  if (userIn) userIn.addEventListener('keydown', (e)=>{ if (e.key==='Enter') handleLogin(); });
+  if (pw) pw.addEventListener('keydown', (e)=>{ if (e.key==='Enter') handleLogin(); });
   // If redirected back from SSO with token in hash
   const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
   const ssoToken = hash.get('token');
